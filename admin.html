@@ -32,7 +32,9 @@
   --border:var(--border-1);--text-main:var(--text-1);--text-sec:var(--text-2);
   --shadow:0 12px 40px rgba(0,0,0,.06);
 }
-body{font-family:var(--font);background:var(--surface-0);color:var(--text-1);transition:.3s;overflow-x:hidden}
+html{overflow-x:hidden}
+body{font-family:var(--font);background:var(--surface-0);color:var(--text-1);transition:.3s;overflow-x:hidden;overscroll-behavior-x:none}
+body.no-scroll{overflow:hidden}
 button,input,select,textarea{font-family:var(--font)}
 .hidden{display:none!important}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--primary-500);outline-offset:2px}
@@ -58,7 +60,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .badge-count.warn{background:var(--warning);color:var(--primary-900)}
 .badge-count.info{background:var(--info)}
 
-#main{padding:28px;overflow-x:hidden}
+#main{padding:28px;overflow-x:hidden;min-width:0}
 .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;flex-wrap:wrap;gap:15px}
 .topbar-left{display:flex;flex-direction:column;gap:4px}
 .topbar h1{font-size:1.7rem;letter-spacing:-.5px}
@@ -127,11 +129,12 @@ mark{background:rgba(3,250,110,.25);color:var(--primary-500);padding:0 2px;borde
 .modal-close{position:absolute;right:16px;top:16px;border:none;background:none;font-size:1.5rem;color:var(--text-1);cursor:pointer;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center}
 .modal-close:hover{background:var(--surface-2)}
 
-.drawer{position:fixed;top:0;right:-100%;width:420px;max-width:100%;height:100dvh;background:var(--surface-1);z-index:950;transition:.3s;display:flex;flex-direction:column;box-shadow:-20px 0 60px rgba(0,0,0,.5)}
-.drawer.open{right:0}
+/* FIX: drawer sin sombra fantasma cuando está cerrado */
+.drawer{position:fixed;top:0;right:0;width:420px;max-width:100%;height:100dvh;height:100vh;background:var(--surface-1);z-index:950;transition:transform .3s,visibility .3s;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden}
+.drawer.open{transform:translateX(0);visibility:visible;box-shadow:-20px 0 60px rgba(0,0,0,.5)}
 .drawer-header{padding:20px 24px;border-bottom:1px solid var(--border-1);display:flex;justify-content:space-between;align-items:center}
 .drawer-body{flex:1;overflow-y:auto;padding:20px 24px}
-.drawer-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(3px);z-index:940;opacity:0;visibility:hidden;transition:.3s}
+.drawer-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(3px);z-index:940;opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
 .drawer-overlay.open{opacity:1;visibility:visible}
 .stat-row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border-1);font-size:.9rem}
 .stat-row strong{color:var(--primary-500)}
@@ -166,14 +169,20 @@ mark{background:rgba(3,250,110,.25);color:var(--primary-500);padding:0 2px;borde
 @media(max-width:1024px){.charts-grid{grid-template-columns:1fr}}
 @media(max-width:900px){
   #app{grid-template-columns:1fr}
-  #sidebar{position:fixed;bottom:0;top:auto;height:auto;width:100%;flex-direction:row;justify-content:space-around;border-right:none;border-top:1px solid var(--border-1);z-index:500;padding:8px;overflow-x:auto;gap:0}
+  #sidebar{position:fixed;bottom:0;top:auto;height:auto;width:100%;flex-direction:row;justify-content:space-around;border-right:none;border-top:1px solid var(--border-1);z-index:500;padding:8px;overflow-x:auto;gap:0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
   .sidebar-brand{display:none}
   .nav-btn{flex-direction:column;font-size:.68rem;padding:8px 4px;gap:3px;min-width:60px;position:relative}
   .nav-btn i{font-size:1.1rem}
   .badge-count{position:absolute;margin-left:0;transform:translate(18px,-6px)}
-  #main{padding:20px 14px 100px}
+  #main{padding:20px 14px 100px;min-width:0}
   .toast-stack{left:12px;right:12px;top:12px;max-width:none}
   .drawer{width:100%}
+
+  /* FIX iOS zoom inputs */
+  input[type="text"],input[type="email"],input[type="tel"],input[type="search"],
+  input[type="number"],input[type="password"],input[type="date"],textarea,select,.form-control{
+    font-size:16px!important;
+  }
 }
 @media(max-width:700px){
   .responsive-table thead{display:none}
@@ -444,12 +453,16 @@ let lastUpdate=null;
 let currentRange=14;
 let isLoading=false;
 
-/* TEMA ALEATORIO */
 if(Math.random()<0.5)document.documentElement.setAttribute('data-theme','light');
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const debounce=(fn,ms=250)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}};
 const highlight=(text,term)=>{if(!term)return esc(text);const safe=esc(text);const t=esc(term);try{return safe.replace(new RegExp('('+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'),'<mark>$1</mark>')}catch{return safe}};
+
+function updateScrollLock(){
+  const anyOpen=document.querySelector('.modal.open,.drawer.open,.cmd-overlay.open,.confirm-overlay');
+  document.body.classList.toggle('no-scroll',!!anyOpen);
+}
 
 function toast(msg,type='info',ms=3500){
   const icons={success:'fa-check-circle',error:'fa-exclamation-circle',warn:'fa-exclamation-triangle',info:'fa-info-circle'};
@@ -466,23 +479,23 @@ function confirmar(msg){
     const ov=document.createElement('div');ov.className='confirm-overlay';
     ov.innerHTML=`<div class="confirm-box"><p>${esc(msg)}</p><div class="confirm-actions"><button class="btn-no">Cancelar</button><button class="btn-yes">Confirmar</button></div></div>`;
     document.body.appendChild(ov);
+    updateScrollLock();
     ov.addEventListener('click',e=>{
-      if(e.target===ov||e.target.classList.contains('btn-no')){ov.remove();resolve(false)}
-      else if(e.target.classList.contains('btn-yes')){ov.remove();resolve(true)}
+      if(e.target===ov||e.target.classList.contains('btn-no')){ov.remove();updateScrollLock();resolve(false)}
+      else if(e.target.classList.contains('btn-yes')){ov.remove();updateScrollLock();resolve(true)}
     });
   });
 }
-function closeModal(id){document.getElementById(id).classList.remove('open')}
+function closeModal(id){document.getElementById(id).classList.remove('open');updateScrollLock()}
+function openModal(id){document.getElementById(id).classList.add('open');updateScrollLock()}
 function csvCell(v){let s=String(v??'');if(/^[=+\-@\t]/.test(s))s="'"+s;if(/[",\n\r]/.test(s))s='"'+s.replace(/"/g,'""')+'"';return s}
 
-/* API */
 async function apiPost(payload){
   const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({...payload,apiKey:API_KEY}),headers:{'Content-Type':'text/plain'}});
   const text=await res.text();
   try{return JSON.parse(text)}catch(e){console.error('Respuesta:',text);throw new Error('Servidor no devolvió JSON válido.')}
 }
 
-/* LOGIN */
 document.getElementById('loginBtn').onclick=async()=>{
   const key=document.getElementById('loginInput').value.trim();
   const err=document.getElementById('loginError'),btn=document.getElementById('loginBtn');
@@ -503,7 +516,6 @@ document.getElementById('loginBtn').onclick=async()=>{
 document.getElementById('loginInput').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('loginBtn').click()});
 document.getElementById('logoutBtn').onclick=async()=>{if(await confirmar('¿Cerrar sesión?')){localStorage.removeItem(LS_KEY);location.reload()}};
 
-/* NAV */
 const pageTitles={dashboard:'Dashboard',pedidos:'Pedidos',clientes:'Clientes CRM',productos:'Productos',categorias:'Categorías',cupones:'Cupones',contactos:'Bandeja'};
 document.querySelectorAll('.nav-btn[data-view]').forEach(btn=>{
   btn.onclick=()=>{
@@ -517,7 +529,6 @@ document.querySelectorAll('.nav-btn[data-view]').forEach(btn=>{
   };
 });
 
-/* RANGE BUTTONS */
 document.querySelectorAll('.range-btn').forEach(b=>{
   b.onclick=()=>{
     document.querySelectorAll('.range-btn').forEach(x=>x.classList.remove('active'));
@@ -527,7 +538,6 @@ document.querySelectorAll('.range-btn').forEach(b=>{
   };
 });
 
-/* AUTO REFRESH */
 function startAutoRefresh(){
   setInterval(()=>{
     if(document.visibilityState!=='visible')return;
@@ -536,7 +546,6 @@ function startAutoRefresh(){
   },30000);
 }
 
-/* LOAD ALL */
 async function loadAll(opts={}){
   if(isLoading)return;
   isLoading=true;
@@ -550,8 +559,6 @@ async function loadAll(opts={}){
     state.contactos=Array.isArray(data.contactos)?data.contactos:[];
     state.categorias=Array.isArray(data.categorias)?data.categorias:[];
     state.cupones=Array.isArray(data.cupones)?data.cupones:[];
-
-    // Limpiar selección de productos que ya no existen
     selectedProds=new Set([...selectedProds].filter(id=>state.productos.some(p=>p.id===id)));
 
     const s=await apiPost({accion:'estadisticas'});
@@ -602,7 +609,6 @@ function actualizarBadges(){
   bS.textContent=stockBajo;bS.classList.toggle('hidden',stockBajo===0);
 }
 
-/* PEDIDOS */
 const searchPedidos=document.getElementById('searchPedidos'),filterDate=document.getElementById('filterDate');
 searchPedidos.addEventListener('input',debounce(()=>{currentPage=1;renderPedidos()}));
 filterDate.addEventListener('change',()=>{currentPage=1;renderPedidos()});
@@ -679,7 +685,7 @@ window.openModalPedido=(id)=>{
       <button class="btn-outline" style="margin-top:8px" onclick="saveNota('${esc(p.id_pedido)}')"><i class="fas fa-save"></i> Guardar nota</button>
     </div>
     ${histHtml}`;
-  document.getElementById('modalPedido').classList.add('open');
+  openModal('modalPedido');
 };
 
 window.saveNota=async(id)=>{
@@ -703,7 +709,6 @@ window.cambiarEstado=async(id,nuevoEstado,estadoAnterior)=>{
   }catch(e){toast(e.message,'error');renderPedidos()}
 };
 
-/* CLIENTES */
 const searchClientes=document.getElementById('searchClientes');
 searchClientes.addEventListener('input',debounce(()=>{currentPageClientes=1;renderClientes()}));
 
@@ -757,10 +762,10 @@ window.openClientDrawer=(email)=>{
     <h4 style="margin:20px 0 10px">Historial de pedidos</h4>${orders}`;
   document.getElementById('clientDrawer').classList.add('open');
   document.getElementById('drawerOverlay').classList.add('open');
+  updateScrollLock();
 };
-window.closeDrawer=()=>{document.getElementById('clientDrawer').classList.remove('open');document.getElementById('drawerOverlay').classList.remove('open')};
+window.closeDrawer=()=>{document.getElementById('clientDrawer').classList.remove('open');document.getElementById('drawerOverlay').classList.remove('open');updateScrollLock()};
 
-/* PRODUCTOS */
 const searchProductos=document.getElementById('searchProductos');
 searchProductos.addEventListener('input',debounce(()=>{currentPageProductos=1;renderProductos()}));
 
@@ -842,7 +847,7 @@ window.openModalProducto=()=>{
   document.getElementById('mProdTitle').textContent='Nuevo Producto';
   const cats=[...new Set(state.productos.map(p=>p.categoria).filter(Boolean))];
   document.getElementById('catList').innerHTML=cats.map(c=>`<option value="${esc(c)}">`).join('');
-  document.getElementById('modalProducto').classList.add('open');
+  openModal('modalProducto');
 };
 
 window.editProd=(id)=>{
@@ -860,7 +865,7 @@ window.editProd=(id)=>{
   document.getElementById('mProdTitle').textContent='Editar Producto';
   const cats=[...new Set(state.productos.map(x=>x.categoria).filter(Boolean))];
   document.getElementById('catList').innerHTML=cats.map(c=>`<option value="${esc(c)}">`).join('');
-  document.getElementById('modalProducto').classList.add('open');
+  openModal('modalProducto');
 };
 
 window.deleteProd=async(id)=>{
@@ -958,7 +963,6 @@ window.exportProductsCSV=()=>{
   toast('CSV descargado','success');
 };
 
-/* CATEGORÍAS */
 const searchCategorias=document.getElementById('searchCategorias');
 searchCategorias.addEventListener('input',debounce(renderCategorias));
 
@@ -988,13 +992,13 @@ window.openModalCategoria=()=>{
   document.getElementById('formCategoria').reset();
   document.getElementById('catId').value='';
   document.getElementById('mCatTitle').textContent='Nueva Categoría';
-  document.getElementById('modalCategoria').classList.add('open');
+  openModal('modalCategoria');
 };
 window.editCategoria=(nombre)=>{
   document.getElementById('catId').value=nombre;
   document.getElementById('catNombre').value=nombre;
   document.getElementById('mCatTitle').textContent='Editar Categoría';
-  document.getElementById('modalCategoria').classList.add('open');
+  openModal('modalCategoria');
 };
 document.getElementById('formCategoria').onsubmit=async(e)=>{
   e.preventDefault();
@@ -1018,7 +1022,6 @@ document.getElementById('formCategoria').onsubmit=async(e)=>{
   }catch(err){toast(err.message,'error')}
 };
 
-/* CUPONES */
 const searchCupones=document.getElementById('searchCupones');
 searchCupones.addEventListener('input',debounce(renderCupones));
 
@@ -1053,7 +1056,7 @@ window.openModalCupon=()=>{
   document.getElementById('cuponId').value='';
   document.getElementById('mCuponTitle').textContent='Nuevo Cupón';
   document.getElementById('cuponUsos').value=100;
-  document.getElementById('modalCupon').classList.add('open');
+  openModal('modalCupon');
 };
 window.editCupon=(id)=>{
   const c=state.cupones.find(x=>x.id===id);if(!c)return;
@@ -1065,7 +1068,7 @@ window.editCupon=(id)=>{
   document.getElementById('cuponVence').value=c.vence?new Date(c.vence).toISOString().split('T')[0]:'';
   document.getElementById('cuponActivo').value=(c.activo===true||c.activo==='true')?'true':'false';
   document.getElementById('mCuponTitle').textContent='Editar Cupón';
-  document.getElementById('modalCupon').classList.add('open');
+  openModal('modalCupon');
 };
 document.getElementById('formCupon').onsubmit=async(e)=>{
   e.preventDefault();
@@ -1099,7 +1102,6 @@ window.deleteCupon=async(id)=>{
   }catch(e){toast(e.message,'error')}
 };
 
-/* BANDEJA */
 const searchBandeja=document.getElementById('searchBandeja');
 searchBandeja.addEventListener('input',debounce(renderBandeja));
 
@@ -1136,10 +1138,9 @@ window.openContacto=(idx)=>{
     <div style="display:flex;gap:10px;margin-top:14px">
       <a href="mailto:${esc(c.email||'')}?subject=Re: ${esc(c.tipo)} MZG Systems" class="btn-outline" style="text-decoration:none"><i class="fas fa-reply"></i> Responder</a>
     </div>`;
-  document.getElementById('modalContacto').classList.add('open');
+  openModal('modalContacto');
 };
 
-/* CHARTS */
 function renderDashboardCharts(){
   if(typeof Chart==='undefined')return;
   const isDark=!document.documentElement.hasAttribute('data-theme');
@@ -1166,7 +1167,6 @@ function renderDashboardCharts(){
   });
 }
 
-/* EXPORTS */
 window.exportDashboardPDF=()=>{
   const{jsPDF}=window.jspdf;const doc=new jsPDF();const st=state.stats;
   doc.setFillColor(3,250,110);doc.rect(0,0,210,30,'F');
@@ -1203,7 +1203,6 @@ window.exportToCSV=()=>{
   toast('CSV descargado','success');
 };
 
-/* COMMAND PALETTE */
 const cmdOverlay=document.getElementById('cmdOverlay'),cmdInput=document.getElementById('cmdInput'),cmdList=document.getElementById('cmdList');
 let cmdItems=[],cmdActive=0;
 
@@ -1211,9 +1210,9 @@ function buildCmdItems(){
   const views=[['dashboard','Dashboard','fa-chart-pie'],['pedidos','Pedidos','fa-box'],['clientes','Clientes','fa-users'],['productos','Productos','fa-tags'],['categorias','Categorías','fa-layer-group'],['cupones','Cupones','fa-ticket'],['contactos','Bandeja','fa-inbox']];
   const items=[];
   views.forEach(([view,label,icon])=>items.push({type:'view',view,label:`Ir a ${label}`,icon}));
-  items.push({type:'action',label:'Actualizar datos (manual)',icon:'fa-sync',action:()=>loadAll()});
-  items.push({type:'action',label:'Nuevo producto',icon:'fa-plus',action:()=>{goView('productos');openModalProducto()}});
-  items.push({type:'action',label:'Nuevo cupón',icon:'fa-plus',action:()=>{goView('cupones');openModalCupon()}});
+  items.push({type:'action',label:'Actualizar datos',icon:'fa-sync',action:()=>loadAll()});
+  items.push({type:'action',label:'Nuevo producto',icon:'fa-plus',action:()=>{goView('productos');setTimeout(openModalProducto,100)}});
+  items.push({type:'action',label:'Nuevo cupón',icon:'fa-plus',action:()=>{goView('cupones');setTimeout(openModalCupon,100)}});
   state.pedidos.slice(0,30).forEach(p=>items.push({type:'pedido',id:p.id_pedido,label:`${p.id_pedido} · ${p.cliente_nombre||''}`,icon:'fa-receipt'}));
   const seen=new Set();
   state.pedidos.forEach(p=>{if(p.cliente_email&&!seen.has(p.cliente_email)){seen.add(p.cliente_email);items.push({type:'cliente',email:p.cliente_email,label:p.cliente_nombre+' · '+p.cliente_email,icon:'fa-user'})}});
@@ -1238,8 +1237,8 @@ function runCmd(idx){
   else if(item.type==='cliente'){goView('clientes');setTimeout(()=>openClientDrawer(item.email),100)}
 }
 function goView(view){const btn=document.querySelector(`.nav-btn[data-view="${view}"]`);if(btn)btn.click()}
-function openCmd(){cmdOverlay.classList.add('open');cmdInput.value='';renderCmdList();setTimeout(()=>cmdInput.focus(),50)}
-function closeCmd(){cmdOverlay.classList.remove('open')}
+function openCmd(){cmdOverlay.classList.add('open');cmdInput.value='';renderCmdList();setTimeout(()=>cmdInput.focus(),50);updateScrollLock()}
+function closeCmd(){cmdOverlay.classList.remove('open');updateScrollLock()}
 
 document.getElementById('btnCmd').onclick=openCmd;
 cmdOverlay.addEventListener('click',e=>{if(e.target===cmdOverlay)closeCmd()});
@@ -1260,7 +1259,6 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){['modalPedido','modalProducto','modalContacto','modalCategoria','modalCupon'].forEach(closeModal);closeCmd()}
 });
 
-/* INIT */
 if(API_KEY){
   document.getElementById('loginInput').value=API_KEY;
   document.getElementById('loginBtn').click();
